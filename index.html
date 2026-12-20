@@ -118,12 +118,13 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
       <div class="mute" style="margin-bottom:8px">Copia todas las ventas para guardarlas o pasarlas a otra versión de la app. Para importar, pega el respaldo abajo.</div>
       <button class="ghost" id="bkcopy" style="width:100%">Copiar respaldo</button>
       <textarea id="bk" rows="3" placeholder="Pega aquí un respaldo para importarlo" style="width:100%;margin-top:8px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px"></textarea>
+      <button class="ghost" id="imp19" style="width:100%;margin-bottom:8px;border-color:var(--green);color:var(--green);font-weight:700">Importar ventas del 19 de diciembre</button>
       <button class="ghost" id="bkimp" style="width:100%;margin-top:8px">Importar respaldo</button>
     </div>
     <button class="ghost" id="copy" style="margin-top:12px;width:100%">Copiar resumen</button>
   </section>
 </main>
-<div class="mute" style="text-align:center;margin-top:16px">Versión 4 · 20 dic</div>
+<div class="mute" style="text-align:center;margin-top:16px">Versión 5 · 20 dic</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -338,6 +339,10 @@ $("bkimp").onclick=async()=>{
   const add=L.filter(x=>ok(x)&&!have.has(x.id));
   for(const x of add)await addSale({id:x.id,ts:x.ts,items:x.items.map(i=>Object.assign({name:String(i.name),price:Number(i.price),qty:Number(i.qty)},i.per>1?{base:String(i.base||BASE_DEFAULT),per:Number(i.per)}:{})),total:x.total,method:x.method});
   $("bk").value="";toast("Importadas "+add.length+" ventas nuevas");
+};
+$("imp19").onclick=async()=>{
+  try{const r=await fetch("ventas-19.json",{cache:"no-store"});$("bk").value=await r.text();$("bkimp").click()}
+  catch{toast("Necesitas internet para importar")}
 };
 initStore();
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{}));
