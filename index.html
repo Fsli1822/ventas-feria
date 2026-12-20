@@ -137,7 +137,7 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
     <button class="ghost" id="copy" style="margin-top:12px;width:100%">Copiar resumen</button>
   </section>
 </main>
-<div class="mute" style="text-align:center;margin-top:16px">Versión 6 · 20 dic</div>
+<div class="mute" style="text-align:center;margin-top:16px">Versión 7 · 20 dic</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -286,7 +286,7 @@ function renderEditor(){
 let curDay=dayKey(Date.now());
 function days(){const s=new Set(sales.concat(expenses).map(x=>dayKey(x.ts)));s.add(dayKey(Date.now()));return [...s].sort().reverse()}
 function fillDay(sel){
-  const ds=days();if(!ds.includes(curDay))curDay=ds[0];
+  const ds=days();if(curDay!=="all"&&!ds.includes(curDay))curDay=ds[0];
   sel.replaceChildren(...ds.map(k=>h("option",{value:k},dayLabel(k)+(k===dayKey(Date.now())?" (hoy)":""))),h("option",{value:"all"},"Todos los días"));
   sel.value=curDay;
   sel.onchange=()=>{curDay=sel.value;renderAll()};
