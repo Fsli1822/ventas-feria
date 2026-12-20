@@ -67,6 +67,7 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
 <nav id="nav">
   <button data-t="sell" class="on">Vender</button>
   <button data-t="list">Ventas</button>
+  <button data-t="exp">Gastos</button>
   <button data-t="sum">Resumen</button>
 </nav>
 <main>
@@ -106,6 +107,18 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
     </div>
   </section>
 
+  <section id="t-exp" class="hide">
+    <div class="card" style="margin-top:0"><h2>Nuevo gasto</h2>
+      <input type="text" id="edesc" placeholder="¿En qué? (ej. compra de bebidas)">
+      <input type="number" id="eamt" inputmode="numeric" placeholder="Monto $" style="margin-top:8px">
+      <button class="big" id="esave">Registrar gasto</button>
+    </div>
+    <div class="card">
+      <div class="row"><label for="dayf3">Día</label><select id="dayf3" class="grow"></select></div>
+      <div id="exps"></div>
+    </div>
+  </section>
+
   <section id="t-sum" class="hide">
     <div class="card" style="margin-top:0">
       <div class="row"><label for="dayf2">Día</label>
@@ -124,7 +137,7 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
     <button class="ghost" id="copy" style="margin-top:12px;width:100%">Copiar resumen</button>
   </section>
 </main>
-<div class="mute" style="text-align:center;margin-top:16px">Versión 5 · 20 dic</div>
+<div class="mute" style="text-align:center;margin-top:16px">Versión 6 · 20 dic</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -144,7 +157,7 @@ const $=id=>document.getElementById(id);
 const BASE_DEFAULT="Calzón roto";
 function normProducts(L){for(const p of L){if(!p.per){const m=/^pack\s+(\d+)\s+calzon/i.exec(p.name||"");if(m){p.per=+m[1];p.base=BASE_DEFAULT}}}return L}
 const itemInfo=i=>i.per?i:(products.find(p=>p.name===i.name&&p.per)||i);
-const clp=n=>"$"+Math.round(n).toLocaleString("es-CL");
+const clp=n=>(n<0?"-":"")+"$"+Math.abs(Math.round(n)).toLocaleString("es-CL");
 const dayKey=ts=>{const d=new Date(ts);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const dayLabel=k=>{const[y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"})};
 const hour=ts=>new Date(ts).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"});
@@ -153,7 +166,8 @@ function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clear
 
 /* ---------- Almacenamiento: base de datos compartida o, si no hay, este dispositivo ---------- */
 let sales=[],products=DEFAULT_PRODUCTS.slice(),db=null,mode="local";
-const LS_S="feria.sales.v1",LS_P="feria.products.v1";
+const LS_S="feria.sales.v1",LS_P="feria.products.v1",LS_E="feria.expenses.v1";
+let expenses=[];
 const lsGet=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 
@@ -167,13 +181,21 @@ async function delSale(id){
   if(db){try{await db.doc("sales/"+id).delete();return}catch(e){}}
   sales=sales.filter(s=>s.id!==id);lsSet(LS_S,sales);renderAll();
 }
+async function addExpense(x){
+  if(db){try{await db.doc("expenses/"+x.id).set(x);return}catch(e){setBanner("No se pudo guardar en la nube; se guardó en este dispositivo.");}}
+  expenses.push(x);lsSet(LS_E,expenses);renderAll();
+}
+async function delExpense(id){
+  if(db){try{await db.doc("expenses/"+id).delete();return}catch(e){}}
+  expenses=expenses.filter(x=>x.id!==id);lsSet(LS_E,expenses);renderAll();
+}
 async function saveProducts(){
   lsSet(LS_P,products);
   if(db){try{await db.doc("config/products").set({list:products})}catch(e){}}
 }
 
 async function initStore(){
-  sales=lsGet(LS_S,[]);products=normProducts(lsGet(LS_P,DEFAULT_PRODUCTS.slice()));
+  sales=lsGet(LS_S,[]);expenses=lsGet(LS_E,[]);products=normProducts(lsGet(LS_P,DEFAULT_PRODUCTS.slice()));
   renderAll();
   let d=null;
   try{d=await window.claude?.use("db")}catch{d=null}
@@ -182,6 +204,10 @@ async function initStore(){
   try{
     db.collection("sales").onSnapshot(snap=>{
       sales=snap.docs.map(x=>({id:x.id,...x.data()}));
+      renderAll();
+    },()=>{});
+    db.collection("expenses").onSnapshot(snap=>{
+      expenses=snap.docs.map(x=>({id:x.id,...x.data()}));
       renderAll();
     },()=>{});
     db.doc("config/products").onSnapshot(snap=>{
@@ -258,13 +284,35 @@ function renderEditor(){
 
 /* ---------- Ventas y resumen ---------- */
 let curDay=dayKey(Date.now());
-function days(){const s=new Set(sales.map(x=>dayKey(x.ts)));s.add(dayKey(Date.now()));return [...s].sort().reverse()}
+function days(){const s=new Set(sales.concat(expenses).map(x=>dayKey(x.ts)));s.add(dayKey(Date.now()));return [...s].sort().reverse()}
 function fillDay(sel){
   const ds=days();if(!ds.includes(curDay))curDay=ds[0];
   sel.replaceChildren(...ds.map(k=>h("option",{value:k},dayLabel(k)+(k===dayKey(Date.now())?" (hoy)":""))),h("option",{value:"all"},"Todos los días"));
   sel.value=curDay;
   sel.onchange=()=>{curDay=sel.value;renderAll()};
 }
+const expInDay=()=>expenses.filter(x=>curDay==="all"||dayKey(x.ts)===curDay).sort((a,b)=>b.ts-a.ts);
+const expSum=L=>L.reduce((a,x)=>a+x.amount,0);
+let confirmE=null;
+function renderExp(){
+  fillDay($("dayf3"));
+  const L=expInDay(),box=$("exps");
+  const head=h("div",{class:"total",style:"margin:0 0 6px;border:0;padding:0"},h("span",{},"Total gastos"),h("span",{},clp(expSum(L))));
+  if(!L.length){box.replaceChildren(head,h("div",{class:"mute",style:"padding:10px 0"},"Aún no hay gastos."));return}
+  box.replaceChildren(head,...L.map(x=>{
+    const del=confirmE===x.id
+      ?h("span",{},h("button",{class:"ghost danger",onclick:()=>{confirmE=null;delExpense(x.id)}},"Sí, borrar")," ",h("button",{class:"ghost",onclick:()=>{confirmE=null;renderExp()}},"No"))
+      :h("button",{class:"ghost",onclick:()=>{confirmE=x.id;renderExp()}},"Borrar");
+    return h("div",{class:"sale"},h("div",{class:"top"},h("span",{},hour(x.ts)," · ",x.desc),h("span",{},"−"+clp(x.amount))),h("div",{style:"margin-top:6px"},del));
+  }));
+}
+$("esave").onclick=async()=>{
+  const d=$("edesc").value.trim(),m=Math.round(Number($("eamt").value));
+  if(!(m>0)){toast("Escribe el monto");return}
+  $("edesc").value="";$("eamt").value="";
+  await addExpense({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),ts:Date.now(),desc:d||"Gasto",amount:m});
+  toast("Gasto guardado ✓ "+clp(m));
+};
 const inDay=()=>sales.filter(s=>curDay==="all"||dayKey(s.ts)===curDay).sort((a,b)=>b.ts-a.ts);
 let confirmId=null;
 
@@ -296,39 +344,43 @@ function renderSum(){
     h("div",{},h("span",{class:"mute"},"Total vendido"),h("b",{},clp(a.total))),
     h("div",{},h("span",{class:"mute"},"Ventas"),h("b",{},a.count)),
     h("div",{},h("span",{class:"mute"},"Productos"),h("b",{},a.units)),
-    h("div",{},h("span",{class:"mute"},"Ticket promedio"),h("b",{},clp(a.count?a.total/a.count:0))));
+    h("div",{},h("span",{class:"mute"},"Ticket promedio"),h("b",{},clp(a.count?a.total/a.count:0))),
+    h("div",{},h("span",{class:"mute"},"Gastos"),h("b",{},clp(expSum(expInDay())))),
+    h("div",{style:"background:#e6f3ec"},h("span",{class:"mute"},"Ganancia (ventas − gastos)"),h("b",{},clp(a.total-expSum(expInDay())))));
   const line=(l,r)=>h("div",{class:"row"},h("div",{class:"grow"},l),h("b",{},r));
   const P=Object.entries(a.byP).sort((x,y)=>y[1].money-x[1].money);
   $("byprod").replaceChildren(...(P.length?P.map(([n,o])=>line(o.qty+" × "+n,clp(o.money))):[h("div",{class:"mute"},"Sin datos")]));
   const M=Object.entries(a.byM);
-  $("bypay").replaceChildren(...(M.length?M.map(([n,v])=>line(n,clp(v))):[h("div",{class:"mute"},"Sin datos")]));
+  $("bypay").replaceChildren(...(M.length?M.map(([n,v])=>line(n,clp(v))):[h("div",{class:"mute"},"Sin datos")]),
+    ...(expInDay().length?[line("Gastos","−"+clp(expSum(expInDay()))),line("Efectivo en caja (efectivo − gastos)",clp((a.byM.Efectivo||0)-expSum(expInDay())))]:[]));
 }
 $("copy").onclick=async()=>{
   const a=aggregate(inDay());
-  const t=["Ventas "+(curDay==="all"?"(todos los días)":dayLabel(curDay)),"Total: "+clp(a.total)+" en "+a.count+" ventas",""]
+  const t=["Ventas "+(curDay==="all"?"(todos los días)":dayLabel(curDay)),"Total: "+clp(a.total)+" en "+a.count+" ventas","Gastos: "+clp(expSum(expInDay())),"Ganancia: "+clp(a.total-expSum(expInDay())),""]
     .concat(Object.entries(a.byP).map(([n,o])=>o.qty+" × "+n+": "+clp(o.money)),[""],Object.entries(a.byM).map(([n,v])=>n+": "+clp(v))).join("\n");
   try{await navigator.clipboard.writeText(t);toast("Resumen copiado")}catch{toast("No se pudo copiar")}
 };
 
 function renderHdr(){
   const a=aggregate(sales.filter(s=>dayKey(s.ts)===dayKey(Date.now())));
-  $("hdr").textContent="Hoy: "+clp(a.total)+" · "+a.count+(a.count===1?" venta":" ventas");
+  const g=expSum(expenses.filter(x=>dayKey(x.ts)===dayKey(Date.now())));
+  $("hdr").textContent="Hoy: "+clp(a.total)+" · "+a.count+(a.count===1?" venta":" ventas")+(g?" · gastos "+clp(g):"");
 }
-function renderAll(){renderHdr();renderSell();renderEditor();renderList();renderSum()}
+function renderAll(){renderHdr();renderSell();renderEditor();renderList();renderExp();renderSum()}
 
 /* ---------- Pestañas ---------- */
 $("nav").addEventListener("click",e=>{
   const t=e.target.dataset.t;if(!t)return;
   for(const b of $("nav").children)b.classList.toggle("on",b===e.target);
-  for(const k of["sell","list","sum"])$("t-"+k).classList.toggle("hide",k!==t);
+  for(const k of["sell","list","exp","sum"])$("t-"+k).classList.toggle("hide",k!==t);
   scrollTo(0,0);
 });
 
 let _rl=0;if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(_rl++)return;if(!cart.length)location.reload()});
 
 $("bkcopy").onclick=async()=>{
-  const t=JSON.stringify({v:1,sales});
-  try{await navigator.clipboard.writeText(t);toast("Respaldo copiado ("+sales.length+" ventas)")}
+  const t=JSON.stringify({v:1,sales,expenses});
+  try{await navigator.clipboard.writeText(t);toast("Respaldo copiado ("+sales.length+" ventas, "+expenses.length+" gastos)")}
   catch{$("bk").value=t;$("bk").select();toast("Copia el texto de abajo")}
 };
 $("bkimp").onclick=async()=>{
@@ -338,7 +390,10 @@ $("bkimp").onclick=async()=>{
   const have=new Set(sales.map(x=>x.id));
   const add=L.filter(x=>ok(x)&&!have.has(x.id));
   for(const x of add)await addSale({id:x.id,ts:x.ts,items:x.items.map(i=>Object.assign({name:String(i.name),price:Number(i.price),qty:Number(i.qty)},i.per>1?{base:String(i.base||BASE_DEFAULT),per:Number(i.per)}:{})),total:x.total,method:x.method});
-  $("bk").value="";toast("Importadas "+add.length+" ventas nuevas");
+  const haveE=new Set(expenses.map(x=>x.id));
+  const addE=(Array.isArray(o?.expenses)?o.expenses:[]).filter(x=>x&&typeof x.id==="string"&&Number.isFinite(x.ts)&&Number.isFinite(x.amount)&&!haveE.has(x.id));
+  for(const x of addE)await addExpense({id:x.id,ts:x.ts,desc:String(x.desc||"Gasto"),amount:x.amount});
+  $("bk").value="";toast("Importadas "+add.length+" ventas"+(addE.length?" y "+addE.length+" gastos":"")+" nuevas");
 };
 $("imp19").onclick=async()=>{
   try{const r=await fetch("ventas-19.json",{cache:"no-store"});$("bk").value=await r.text();$("bkimp").click()}
