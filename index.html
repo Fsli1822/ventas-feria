@@ -117,6 +117,7 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
     <button class="ghost" id="copy" style="margin-top:12px;width:100%">Copiar resumen</button>
   </section>
 </main>
+<div class="mute" style="text-align:center;margin-top:16px">Versión 3 · 20 dic</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -316,8 +317,9 @@ $("nav").addEventListener("click",e=>{
   scrollTo(0,0);
 });
 
+let _rl=0;if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(_rl++)return;if(!cart.length)location.reload()});
 initStore();
-if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{}));
 </script>
 </body>
 </html>
