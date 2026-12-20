@@ -133,6 +133,9 @@ const DEFAULT_PRODUCTS=[
   {id:"pascua",name:"Pan de pascua",price:4000}
 ];
 const $=id=>document.getElementById(id);
+const BASE_DEFAULT="Calzón roto";
+function normProducts(L){for(const p of L){if(!p.per){const m=/^pack\s+(\d+)\s+calzon/i.exec(p.name||"");if(m){p.per=+m[1];p.base=BASE_DEFAULT}}}return L}
+const itemInfo=i=>i.per?i:(products.find(p=>p.name===i.name&&p.per)||i);
 const clp=n=>"$"+Math.round(n).toLocaleString("es-CL");
 const dayKey=ts=>{const d=new Date(ts);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const dayLabel=k=>{const[y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"})};
@@ -162,7 +165,7 @@ async function saveProducts(){
 }
 
 async function initStore(){
-  sales=lsGet(LS_S,[]);products=lsGet(LS_P,DEFAULT_PRODUCTS.slice());
+  sales=lsGet(LS_S,[]);products=normProducts(lsGet(LS_P,DEFAULT_PRODUCTS.slice()));
   renderAll();
   let d=null;
   try{d=await window.claude?.use("db")}catch{d=null}
@@ -174,17 +177,17 @@ async function initStore(){
       renderAll();
     },()=>{});
     db.doc("config/products").onSnapshot(snap=>{
-      if(snap.exists&&Array.isArray(snap.data().list)){products=snap.data().list;lsSet(LS_P,products);renderAll()}
+      if(snap.exists&&Array.isArray(snap.data().list)){products=normProducts(snap.data().list);lsSet(LS_P,products);renderAll()}
     },()=>{});
   }catch(e){db=null;setBanner("Las ventas se guardan solo en este dispositivo.")}
 }
 
 /* ---------- Venta actual ---------- */
 let cart=[],method="Efectivo"; // [{key,name,price,qty}]
-function addToCart(name,price,key){
+function addToCart(name,price,key,base,per){
   key=key||name+"|"+price;
   const it=cart.find(c=>c.key===key);
-  if(it)it.qty++;else cart.push({key,name,price,qty:1});
+  if(it)it.qty++;else cart.push({key,name,price,qty:1,base,per});
   renderSell();
 }
 const cartTotal=()=>cart.reduce((a,c)=>a+c.price*c.qty,0);
@@ -192,12 +195,12 @@ const cartTotal=()=>cart.reduce((a,c)=>a+c.price*c.qty,0);
 function renderSell(){
   const g=$("prods");g.replaceChildren(...products.map(p=>{
     const q=cart.find(c=>c.key===p.id)?.qty||0;
-    return h("button",{class:"prod",onclick:()=>addToCart(p.name,p.price,p.id)},h("b",{},p.name),h("span",{},clp(p.price)),q?h("div",{class:"n"},q):null);
+    return h("button",{class:"prod",onclick:()=>addToCart(p.name,p.price,p.id,p.base,p.per)},h("b",{},p.name),h("span",{},clp(p.price)),q?h("div",{class:"n"},q):null);
   }));
   const c=$("cart");
   if(!cart.length)c.replaceChildren(h("div",{class:"mute"},"Toca un producto para agregarlo."));
   else c.replaceChildren(...cart.map(it=>h("div",{class:"row"},
-    h("div",{class:"grow"},h("b",{},it.name),h("div",{class:"mute"},clp(it.price)+" c/u")),
+    h("div",{class:"grow"},h("b",{},it.name),h("div",{class:"mute"},clp(it.price)+" c/u"),it.per>1?h("div",{style:"color:var(--green);font-weight:700"},"= "+it.qty*it.per+" "+(it.base||it.name)):null),
     h("div",{class:"q"},
       h("button",{onclick:()=>{it.qty--;if(it.qty<=0)cart=cart.filter(x=>x!==it);renderSell()}},"−"),
       h("b",{},it.qty),
@@ -218,7 +221,7 @@ $("clear").onclick=()=>{cart=[];renderSell()};
 $("save").onclick=async()=>{
   if(!cart.length)return;
   const s={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),ts:Date.now(),
-    items:cart.map(c=>({name:c.name,price:c.price,qty:c.qty})),total:cartTotal(),method};
+    items:cart.map(c=>Object.assign({name:c.name,price:c.price,qty:c.qty},c.per>1?{base:c.base||BASE_DEFAULT,per:c.per}:{})),total:cartTotal(),method};
   cart=[];renderSell();
   await addSale(s);
   toast("Venta guardada ✓ "+clp(s.total));
@@ -231,10 +234,13 @@ function renderEditor(){
   const ed=$("editor");ed.classList.toggle("hide",!editing);
   $("editBtn").textContent=editing?"Cerrar edición":"✏️ Editar productos";
   if(!editing)return;
-  const rows=products.map((p,i)=>h("div",{class:"row"},
+  const rows=products.map((p,i)=>h("div",{class:"row",style:"flex-wrap:wrap;border-bottom:1px solid var(--line);padding:8px 0"},
     h("input",{type:"text",value:p.name,style:"flex:2",onchange:e=>{p.name=e.target.value.trim()||p.name;saveProducts();renderSell()}}),
     h("input",{type:"number",inputmode:"numeric",value:p.price,style:"flex:1",onchange:e=>{p.price=Number(e.target.value)||p.price;saveProducts();renderSell()}}),
-    h("button",{class:"ghost danger",onclick:()=>{products.splice(i,1);saveProducts();renderSell();renderEditor()}},"✕")));
+    h("button",{class:"ghost danger",onclick:()=>{products.splice(i,1);saveProducts();renderSell();renderEditor()}},"✕"),
+    h("span",{class:"mute"},"Cuenta como"),
+    h("input",{type:"number",inputmode:"numeric",placeholder:"1",value:p.per||"",style:"width:64px",onchange:e=>{const n=Math.floor(Number(e.target.value));if(n>1){p.per=n;p.base=p.base||BASE_DEFAULT}else{delete p.per;delete p.base}saveProducts();renderSell();renderEditor()}}),
+    h("input",{type:"text",placeholder:"unidades de…",value:p.per?(p.base||BASE_DEFAULT):"",disabled:p.per?null:"",style:"flex:1;min-width:110px",onchange:e=>{p.base=e.target.value.trim()||BASE_DEFAULT;saveProducts();renderSell()}})));
   const nn=h("input",{type:"text",placeholder:"Nuevo producto",style:"flex:2"}),np=h("input",{type:"number",inputmode:"numeric",placeholder:"$",style:"flex:1"});
   const add=h("button",{class:"ghost",onclick:()=>{
     const n=nn.value.trim(),p=Number(np.value);if(!n||!(p>0))return;
@@ -259,7 +265,7 @@ function renderList(){
   const L=inDay(),box=$("sales");
   if(!L.length){box.replaceChildren(h("div",{class:"mute",style:"padding:10px 0"},"Aún no hay ventas."));return}
   box.replaceChildren(...L.map(s=>{
-    const desc=s.items.map(i=>i.qty+" × "+i.name).join(", ");
+    const desc=s.items.map(i=>{const f=itemInfo(i),u=i.qty*(f.per||1);return i.qty+" × "+i.name+(f.per>1?" (= "+u+" "+(f.base||i.name)+")":"")}).join(", ");
     const del=confirmId===s.id
       ?h("span",{},h("button",{class:"ghost danger",onclick:()=>{confirmId=null;delSale(s.id)}},"Sí, borrar")," ",h("button",{class:"ghost",onclick:()=>{confirmId=null;renderList()}},"No"))
       :h("button",{class:"ghost",onclick:()=>{confirmId=s.id;renderList()}},"Borrar");
@@ -272,7 +278,7 @@ function renderList(){
 function aggregate(L){
   const byP={},byM={};let total=0,units=0;
   for(const s of L){total+=s.total;byM[s.method]=(byM[s.method]||0)+s.total;
-    for(const i of s.items){const o=byP[i.name]||(byP[i.name]={qty:0,money:0});o.qty+=i.qty;o.money+=i.qty*i.price;units+=i.qty}}
+    for(const i of s.items){const f=itemInfo(i),k=f.per>1?(f.base||i.name):i.name,u=i.qty*(f.per>1?f.per:1);const o=byP[k]||(byP[k]={qty:0,money:0});o.qty+=u;o.money+=i.qty*i.price;units+=u}}
   return{byP,byM,total,units,count:L.length};
 }
 function renderSum(){
