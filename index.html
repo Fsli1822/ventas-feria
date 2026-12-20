@@ -114,10 +114,16 @@ select{font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);
     </div>
     <div class="card"><h2>Por producto</h2><div id="byprod"></div></div>
     <div class="card"><h2>Por forma de pago</h2><div id="bypay"></div></div>
+    <div class="card"><h2>Respaldo</h2>
+      <div class="mute" style="margin-bottom:8px">Copia todas las ventas para guardarlas o pasarlas a otra versión de la app. Para importar, pega el respaldo abajo.</div>
+      <button class="ghost" id="bkcopy" style="width:100%">Copiar respaldo</button>
+      <textarea id="bk" rows="3" placeholder="Pega aquí un respaldo para importarlo" style="width:100%;margin-top:8px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px"></textarea>
+      <button class="ghost" id="bkimp" style="width:100%;margin-top:8px">Importar respaldo</button>
+    </div>
     <button class="ghost" id="copy" style="margin-top:12px;width:100%">Copiar resumen</button>
   </section>
 </main>
-<div class="mute" style="text-align:center;margin-top:16px">Versión 3 · 20 dic</div>
+<div class="mute" style="text-align:center;margin-top:16px">Versión 4 · 20 dic</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -318,6 +324,21 @@ $("nav").addEventListener("click",e=>{
 });
 
 let _rl=0;if("serviceWorker"in navigator)navigator.serviceWorker.addEventListener("controllerchange",()=>{if(_rl++)return;if(!cart.length)location.reload()});
+
+$("bkcopy").onclick=async()=>{
+  const t=JSON.stringify({v:1,sales});
+  try{await navigator.clipboard.writeText(t);toast("Respaldo copiado ("+sales.length+" ventas)")}
+  catch{$("bk").value=t;$("bk").select();toast("Copia el texto de abajo")}
+};
+$("bkimp").onclick=async()=>{
+  let o;try{o=JSON.parse($("bk").value)}catch{toast("El texto no es un respaldo válido");return}
+  const L=Array.isArray(o?.sales)?o.sales:[];
+  const ok=x=>x&&typeof x.id==="string"&&Number.isFinite(x.ts)&&Array.isArray(x.items)&&Number.isFinite(x.total)&&typeof x.method==="string";
+  const have=new Set(sales.map(x=>x.id));
+  const add=L.filter(x=>ok(x)&&!have.has(x.id));
+  for(const x of add)await addSale({id:x.id,ts:x.ts,items:x.items.map(i=>Object.assign({name:String(i.name),price:Number(i.price),qty:Number(i.qty)},i.per>1?{base:String(i.base||BASE_DEFAULT),per:Number(i.per)}:{})),total:x.total,method:x.method});
+  $("bk").value="";toast("Importadas "+add.length+" ventas nuevas");
+};
 initStore();
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{}));
 </script>
